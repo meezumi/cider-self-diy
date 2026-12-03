@@ -1,0 +1,70 @@
+--- a/src/renderer/main/vueapp.js
++++ b/src/renderer/main/vueapp.js
+@@ -154,6 +154,8 @@
+     // Songwriters from the lyrics' own header, shown after the last line as
+     // Apple's web player does ("Written by: ...").
+     lyricsWriters: [],
++    // The bitrate MusicKit streams songs at, for the artwork popover.
++    streamBitrate: null,
+     lyricsMediaItem: {},
+     lyricsDebug: {
+       current: 0,
+@@ -1007,6 +1009,7 @@
+         app.mk.bitrate = 256;
+         app.cfg.audio.quality = "HIGH";
+       }
++      app.streamBitrate = app.mk.bitrate;
+ 
+       switch (this.cfg.general.resumeOnStartupBehavior) {
+         default:
+@@ -1207,6 +1210,12 @@
+         app.mk.nowPlayingItem.id = e._adamId ? e._adamId : -1;
+       });
+ 
++      // Settings change the bitrate through mk.bitrate, and MusicKit can lower
++      // it by itself on a slow connection; either way it says so here.
++      this.mk.addEventListener(MusicKit.Events.playbackBitrateDidChange ?? "playbackBitrateDidChange", (e) => {
++        self.streamBitrate = e?.bitrate ?? self.mk.bitrate;
++      });
++
+       this.mk.addEventListener(MusicKit.Events.nowPlayingItemDidChange, (a) => {
+         if (self.$refs.fsView?.$refs?.queue) {
+           self.$refs.fsView?.$refs?.queue.updateQueue();
+@@ -2540,6 +2549,17 @@
+       }
+     },
+ 
++    // The stream Apple serves for the playing song: AAC at 256 kbps (High)
++    // or 64 kbps (Standard). Music videos and live radio are other streams,
++    // so they get no label.
++    streamQualityLabel() {
++      const item = this.mk?.nowPlayingItem;
++      const type = String(item?.type ?? "");
++      if (!item || !this.streamBitrate || item.isLiveRadioStation || !type.includes("song")) {
++        return "";
++      }
++      return `AAC · ${this.streamBitrate} kbps`;
++    },
+     async getNowPlayingItemDetailed(target) {
+       let nowPlayingItem = JSON.parse(JSON.stringify(this.mk.nowPlayingItem));
+       if (nowPlayingItem.type === "radioStation" && app.mk.nowPlayingItem.id !== -1) {
+--- a/src/renderer/views/app/chrome-top.ejs
++++ b/src/renderer/views/app/chrome-top.ejs
+@@ -112,6 +112,7 @@
+                                 : ""
+                                 }}
+                             </div>
++                            <div class="song-quality" v-if="streamQualityLabel()">{{ streamQualityLabel() }}</div>
+                             <hr />
+                             <div class="btn-group" style="width: 100%">
+                                 <button class="md-btn md-btn-small" style="width: 100%"
+--- a/src/renderer/views/app/chrome-bottom.ejs
++++ b/src/renderer/views/app/chrome-bottom.ejs
+@@ -23,6 +23,7 @@
+                                   {{(mk.nowPlayingItem["attributes"]["albumName"]) ?
+                                   (mk.nowPlayingItem["attributes"]["albumName"]) : "" }}
+                               </div>
++                              <div class="song-quality" v-if="streamQualityLabel()">{{ streamQualityLabel() }}</div>
+                               <hr>
+                               <div class="btn-group" style="width:100%;">
+                                   <button class="md-btn md-btn-small" style="width: 100%;"
